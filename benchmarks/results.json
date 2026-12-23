@@ -9,87 +9,87 @@
       "name": "infer",
       "rows": 1000,
       "input_mb": 0.1,
-      "seconds": 0.173,
-      "rows_per_second": 5767,
+      "seconds": 0.163,
+      "rows_per_second": 6148,
       "samples": [
-        0.173,
-        0.186,
-        0.181
+        0.167,
+        0.168,
+        0.163
       ]
     },
     {
       "name": "validate",
       "rows": 1000,
       "input_mb": 0.1,
-      "seconds": 0.026,
-      "rows_per_second": 38973,
+      "seconds": 0.02,
+      "rows_per_second": 49487,
       "cells": 9000,
       "samples": [
+        0.024,
         0.026,
-        0.026,
-        0.027
+        0.02
       ]
     },
     {
       "name": "infer",
       "rows": 10000,
       "input_mb": 0.97,
-      "seconds": 0.624,
-      "rows_per_second": 16026,
+      "seconds": 0.534,
+      "rows_per_second": 18710,
       "samples": [
-        0.664,
-        0.624,
-        0.67
+        0.536,
+        0.534,
+        0.535
       ]
     },
     {
       "name": "validate",
       "rows": 10000,
       "input_mb": 0.97,
-      "seconds": 0.326,
-      "rows_per_second": 30663,
+      "seconds": 0.232,
+      "rows_per_second": 43170,
       "cells": 90000,
       "samples": [
-        0.349,
-        0.326,
-        0.331
+        0.253,
+        0.241,
+        0.232
       ]
     },
     {
       "name": "infer",
       "rows": 50000,
       "input_mb": 4.91,
-      "seconds": 1.981,
-      "rows_per_second": 25246,
+      "seconds": 1.509,
+      "rows_per_second": 33134,
       "samples": [
-        1.981,
-        2.275,
-        2.296
+        1.615,
+        1.592,
+        1.509
       ]
     },
     {
       "name": "validate",
       "rows": 50000,
       "input_mb": 4.91,
-      "seconds": 1.625,
-      "rows_per_second": 30776,
+      "seconds": 1.169,
+      "rows_per_second": 42787,
       "cells": 450000,
       "samples": [
-        1.969,
-        1.675,
-        1.625
+        1.169,
+        1.222,
+        1.236
       ]
     },
     {
       "name": "diff",
       "columns": 9,
-      "seconds": 4.2e-05,
+      "seconds": 4e-05,
       "changes": 1,
       "breaking": 1,
       "samples": [
-        8.2e-05,
-        5.8e-05,
-        4.2e-05
+        8.5e-05,
+        4.9e-05,
+        4e-05
       ]
     }
   ],

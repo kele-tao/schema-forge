@@ -1,6 +1,6 @@
 # orders data contract
 
-Inferred by `schema-forge/1.0.0` from `orders.csv` (csv, 200 rows, 16 columns). Regenerate with `schema-forge infer`; do not edit by hand.
+Inferred by `schema-forge/1.1.0` from `orders.csv` (csv, 200 rows, 16 columns). Regenerate with `schema-forge infer`; do not edit by hand.
 
 Contract hash: `sha256:27fe41ded6085a60beb94a6ac16d9563a7aafbf10819685f9643ee3a7d01f3f2`
 

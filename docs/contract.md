@@ -42,14 +42,16 @@ This is the shape of every artifact schema-forge emits.
 ```
 
 `x-schema-forge` is the only non-standard keyword. It is ignored by every
-conforming validator, and it is what `explain --schema` reads in CI.
+conforming validator, and it is what `explain --schema` reads in CI. Evidence
+rows for a column that was flagged as PII hold the masked value, never the raw
+one: the schema is an artifact people commit.
 
 ## Lock file
 
 ```json
 {
   "lockfile_version": 1,
-  "generator": "schema-forge/1.0.0",
+  "generator": "schema-forge/1.1.0",
   "contract": "orders",
   "source": "orders.csv",
   "format": "csv",
@@ -58,7 +60,7 @@ conforming validator, and it is what `explain --schema` reads in CI.
   "contract_sha256": "27fe41ded6085a60beb94a6ac16d9563a7aafbf10819685f9643ee3a7d01f3f2",
   "enforcement": {
     "additionalProperties": false,
-    "properties": { "order_id": { "type": "string", "pattern": "^[A-Z]{3}\\-\\d{5}$" } },
+    "properties": { "order_id": { "type": "string", "pattern": "^[A-Z]{3}\\\\-\\\\d{5}$" } },
     "required": ["order_id", "..."]
   }
 }
@@ -68,10 +70,33 @@ The hash is over `enforcement` only, with sorted keys and no whitespace. That
 means re-inferring the same shape from a larger batch keeps the hash stable,
 while renaming a column or changing a type changes it.
 
+## Baseline file
+
+Written by `validate --write-baseline`; read by `validate --baseline`.
+
+```json
+{
+  "baseline_version": 1,
+  "generator": "schema-forge/1.1.0",
+  "schema_sha256": "27fe41ded6085a60beb94a6ac16d9563a7aafbf10819685f9643ee3a7d01f3f2",
+  "rows": 120,
+  "total": 61,
+  "rules": [
+    { "column": "country", "code": "enum", "count": 10 },
+    { "column": "quantity", "code": "type", "count": 24 }
+  ]
+}
+```
+
+`rules` is the allowance per `(column, code)` pair: a run that produces at most
+`count` violations for a pair has nothing new. `schema_sha256` is the lock-style
+hash of the contract the baseline was recorded against; when it no longer
+matches, the report says the baseline came from a different contract.
+
 ## Exit codes
 
 | Code | Meaning |
 | --- | --- |
 | 0 | success |
-| 1 | findings: violations, a breaking diff, or lock drift |
+| 1 | findings: violations, new violations beyond `--baseline`, a breaking diff, or lock drift |
 | 2 | usage error: bad flags, unreadable input, malformed or unsupported schema |

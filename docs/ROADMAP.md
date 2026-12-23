@@ -1,25 +1,24 @@
 # Roadmap
 
 Ordered by what users of the tool ask for most. Nothing here is claimed in the
-README; it is what is missing from v1.0.0.
+README; it is what is still missing from v1.1.0.
 
 ## Next
 
 1. **Parquet and Arrow input.** The reader abstraction already yields
    `(location, row)` pairs, so a `pyarrow` reader can slot in behind an
    optional extra. This is the single biggest request for warehouse users.
-2. **`validate --baseline`.** Fail only on violations that are *new* compared
-   with a recorded baseline, so a team can adopt the contract on a data set that
-   already has known-bad rows without a flag day.
-3. **Per-column overrides.** A small `overrides.json` (`force type`,
+2. **Per-column overrides.** A small `overrides.json` (`force type`,
    `ignore column`, `regex`) so a human can correct an inferred type without
    forking the tool.
-4. **`validate --explain`.** For a failing cell, print the inferred value, the
+3. **`validate --explain`.** For a failing cell, print the inferred value, the
    expected type, and the nearest conforming rows, which is what a data producer
    needs to fix their side.
-5. **`anyOf` / nullable unions.** A column that is sometimes an integer and
+4. **`anyOf` / nullable unions.** A column that is sometimes an integer and
    sometimes an empty string is currently `text` with a low confidence. A
    union type would express that properly, once the validator supports it.
+5. **Baseline expiry hints.** A baseline entry that has not fired for N runs is
+   probably fixed; the tool can say so instead of waiting for someone to notice.
 
 ## Deliberately cut from v1.0.0
 

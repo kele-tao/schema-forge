@@ -1,6 +1,6 @@
 # Architecture
 
-schema-forge is about 2,000 lines of Python across seven modules. Each module
+schema-forge is about 3,800 lines of Python across nine modules. Each module
 owns exactly one idea, and none of them import the CLI.
 
 ```
@@ -10,15 +10,19 @@ src/schema_forge/
                regex induction. No I/O.
   types.py     the data model (Column, Contract, Pii, Candidate, Evidence) and
                the JSON Schema / lock-file emitters. Knows nothing about rows.
+               PII evidence is masked on the way out, never raw.
   reader.py    streaming CSV / TSV / JSONL / JSON readers that yield
                (location, row) with a locator string. The only module that
                understands file formats.
   infer.py     the engine: probe window, verification pass, type choice,
                confidence decomposition, enum typo detection.
   validate.py  schema loading + row-level validation against the enforced
-               subset, plus lock comparison.
+               subset, rule codes, per-column counts, lock comparison and the
+               baseline document (record, compare).
   diff.py      semantic comparison of two SchemaSpec values, classifying each
                change as breaking or compatible with migration guidance.
+  style.py     the ANSI vocabulary: palette, type-family colours, confidence
+               bars, width helpers. The only module that knows escape codes.
   report.py    presentation only: the infer table, explain report, Markdown
                contract, validate report. Takes plain data, returns strings.
   cli.py       argparse wiring, exit codes, error translation. The only module
@@ -75,3 +79,23 @@ document is standard draft 2020-12 with one `x-schema-forge` extension keyword.
 - The contract hash is SHA-256 over canonical JSON (sorted keys, no spaces) of
   the enforced projection only.
 - No timestamps, hostnames or absolute paths are written into the schema.
+
+## Baselines
+
+`validate --write-baseline FILE` serialises what the run found as
+`{column, code, count}` entries plus `schema_sha256`; `--baseline FILE` subtracts
+those allowances from the current `rule_counts` and counts the remainder as new.
+The comparison lives in `validate.py` (`build_baseline`, `read_baseline`,
+`compare_baseline`) and fills the `baseline_*` fields of `Report`;
+`Report.effective_ok` is the single place that turns violations, lock drift and
+baseline arithmetic into the PASS/FAIL verdict, so the rendered report and the
+process exit code cannot disagree.
+
+## Terminal output
+
+Every renderer builds strings through `style.Style`, which owns the SGR codes,
+the 8-step block bars and the visible-width helpers (`pad`, `fit`). Colour is
+decided once per run (`--no-color`, `NO_COLOR`, `FORCE_COLOR`, or a TTY check),
+so the same code path produces the coloured terminal output and the plain text a
+log or a test captures. Widths are computed on printed width, never on the
+encoded length, which is why aligned tables survive ANSI escapes.

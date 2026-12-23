@@ -264,7 +264,8 @@ def test_explain_from_schema(cli, orders_csv: pathlib.Path, tmp_path: pathlib.Pa
     cli("infer", str(orders_csv), "--out", str(schema), "--quiet")
     code, out, _err = cli("explain", str(orders_csv), "--column", "amount", "--schema", str(schema))
     assert code == 0
-    assert "confidence factors:" in out
+    assert "confidence is the product of four factors" in out
+    assert "evidence rows:" in out
 
 
 def test_explain_unknown_column_is_usage_error(cli, orders_csv: pathlib.Path) -> None:
@@ -309,3 +310,149 @@ def test_unknown_format_is_usage_error(cli, orders_csv: pathlib.Path, bad_format
     code, _out, err = cli("infer", str(orders_csv), "--format", bad_format)
     assert code == 2
     assert err
+
+
+def test_no_color_is_accepted_after_the_subcommand(cli, orders_csv: pathlib.Path) -> None:
+    code, out, err = cli("infer", str(orders_csv), "--no-color")
+    assert code == 0, err
+    assert "\x1b[" not in out
+
+
+def test_infer_report_has_attention_line_and_confidence_bars(cli, orders_csv: pathlib.Path) -> None:
+    code, out, _err = cli("--no-color", "infer", str(orders_csv))
+    assert code == 0
+    assert "attention" in out
+    assert "\u2588" in out
+    assert "PII findings" in out
+
+
+def _write_bad_rows(path: pathlib.Path, bad_rows: int) -> pathlib.Path:
+    lines = ["id,email,country,amount,qty,active,created"]
+    lines.append("1,a@example.com,US,$1.00,5,true,2026-01-01")
+    for _index in range(bad_rows):
+        lines.append("nope,a@example.com,US,$1.00,5,true,2026-01-01")
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return path
+
+
+def test_validate_report_groups_failures_by_column(
+    cli, orders_csv: pathlib.Path, tmp_path: pathlib.Path
+) -> None:
+    schema = tmp_path / "s.json"
+    cli("infer", str(orders_csv), "--out", str(schema), "--quiet")
+    bad = _write_bad_rows(tmp_path / "bad.csv", 4)
+    code, out, _err = cli("--no-color", "validate", str(bad), "--schema", str(schema))
+    assert code == 1
+    assert "where they fail" in out
+    assert "share of all 4 violations" in out
+    assert "row 3, column id" in out
+
+
+def test_validate_baseline_workflow(cli, orders_csv: pathlib.Path, tmp_path: pathlib.Path) -> None:
+    schema = tmp_path / "s.json"
+    cli("infer", str(orders_csv), "--out", str(schema), "--quiet")
+    bad = _write_bad_rows(tmp_path / "bad.csv", 1)
+    baseline = tmp_path / "baseline.json"
+
+    code, out, err = cli(
+        "validate", str(bad), "--schema", str(schema), "--write-baseline", str(baseline)
+    )
+    assert code == 0, err
+    assert baseline.exists()
+    assert "recorded as the baseline" in out
+    assert "PASS" in out
+
+    code, out, _err = cli(
+        "validate", str(bad), "--schema", str(schema), "--baseline", str(baseline)
+    )
+    assert code == 0
+    assert "PASS" in out
+    assert "0 new" in out
+
+    worse = _write_bad_rows(tmp_path / "worse.csv", 2)
+    code, out, _err = cli(
+        "validate", str(worse), "--schema", str(schema), "--baseline", str(baseline)
+    )
+    assert code == 1
+    assert "FAIL" in out
+    assert "1 new violation" in out
+    assert "row 4, column id" in out
+
+
+def test_validate_baseline_missing_file_exits_one(
+    cli, orders_csv: pathlib.Path, tmp_path: pathlib.Path
+) -> None:
+    schema = tmp_path / "s.json"
+    cli("infer", str(orders_csv), "--out", str(schema), "--quiet")
+    code, out, _err = cli(
+        "validate",
+        str(orders_csv),
+        "--schema",
+        str(schema),
+        "--baseline",
+        str(tmp_path / "nope.json"),
+    )
+    assert code == 1
+    assert "baseline" in out
+    assert "not found" in out
+    assert "FAIL" in out
+
+
+def test_validate_rejects_baseline_and_write_baseline_together(
+    cli, orders_csv: pathlib.Path, tmp_path: pathlib.Path
+) -> None:
+    schema = tmp_path / "s.json"
+    cli("infer", str(orders_csv), "--out", str(schema), "--quiet")
+    code, _out, err = cli(
+        "validate",
+        str(orders_csv),
+        "--schema",
+        str(schema),
+        "--baseline",
+        "a.json",
+        "--write-baseline",
+        "b.json",
+    )
+    assert code == 2
+    assert "cannot be combined" in err
+
+
+def test_validate_json_reports_baseline_and_breakdown(
+    cli, orders_csv: pathlib.Path, tmp_path: pathlib.Path
+) -> None:
+    schema = tmp_path / "s.json"
+    cli("infer", str(orders_csv), "--out", str(schema), "--quiet")
+    bad = _write_bad_rows(tmp_path / "bad.csv", 2)
+    baseline = tmp_path / "baseline.json"
+    code, out, _err = cli(
+        "validate",
+        str(bad),
+        "--schema",
+        str(schema),
+        "--write-baseline",
+        str(baseline),
+        "--json",
+    )
+    assert code == 0
+    payload = json.loads(out)
+    assert payload["baseline"]["status"] == "written"
+    assert payload["by_column"] == {"id": 2}
+    assert payload["by_code"] == {"type": 2}
+    assert payload["violations"][0]["code"] == "type"
+
+
+def test_explain_from_schema_works_with_a_pii_column(
+    cli, orders_csv: pathlib.Path, tmp_path: pathlib.Path
+) -> None:
+    schema = tmp_path / "s.json"
+    cli("infer", str(orders_csv), "--out", str(schema), "--quiet")
+    payload = json.loads(schema.read_text(encoding="utf-8"))
+    evidence = payload["properties"]["email"]["x-schema-forge"]["evidence"]
+    assert evidence
+    code, out, err = cli(
+        "explain", str(schema), "--column", "email", "--schema", str(schema), "--no-color"
+    )
+    assert code == 0, err
+    assert "evidence rows:" in out
+    for row in evidence:
+        assert row["value"] in out

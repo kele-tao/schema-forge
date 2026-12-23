@@ -11,4 +11,5 @@ venv/
 .coverage
 htmlcov/
 *.mp4
-out/benchmarks/work/
+out/
+benchmarks/work/

@@ -77,3 +77,35 @@ def test_schema_title_defaults_to_file_stem(tmp_path: pathlib.Path) -> None:
     path = tmp_path / "invoices.csv"
     path.write_text("a\n1\n2\n3\n", encoding="utf-8")
     assert infer_file(path).contract.to_schema()["title"] == "invoices"
+
+
+def _luhn_complete(payload: str) -> str:
+    """Append the check digit that makes payload pass Luhn."""
+    total = 0
+    for index, char in enumerate(reversed(payload)):
+        digit = int(char) * (2 if index % 2 == 0 else 1)
+        total += digit - 9 if digit > 9 else digit
+    return payload + str((10 - total % 10) % 10)
+
+
+def test_pii_evidence_is_masked_in_the_schema(tmp_path: pathlib.Path) -> None:
+    from conftest import write_csv
+
+    numbers = [_luhn_complete("424242424242%03d" % index) for index in range(30)]
+    spaced = [" ".join(number[i : i + 4] for i in range(0, 16, 4)) for number in numbers]
+    path = write_csv(tmp_path / "cards.csv", ["card_number"], [[value] for value in spaced])
+    contract = infer_file(path).contract
+    column = contract.column("card_number")
+    assert column is not None
+    assert column.kind == "text"
+    assert column.pii is not None
+    assert column.pii.kind == "card"
+    schema = contract.to_schema()
+    evidence = schema["properties"]["card_number"]["x-schema-forge"]["evidence"]
+    assert evidence
+    serialised = json.dumps(schema)
+    for raw in spaced:
+        assert raw not in serialised
+    assert all("*" in row["value"] for row in evidence)
+    # Evidence is not part of the enforced projection, so the hash is unchanged.
+    assert contract.contract_hash() == hash_enforcement(contract.enforcement())

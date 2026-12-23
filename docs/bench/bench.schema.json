@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/kele-tao/schema-forge/contracts/orders.schema.json",
   "title": "orders",
-  "description": "Data contract inferred by schema-forge/1.0.0 from orders_50000.csv (50000 rows, 9 columns). Statistics and the contract hash are deterministic for identical input.",
+  "description": "Data contract inferred by schema-forge/1.1.0 from orders_50000.csv (50000 rows, 9 columns). Statistics and the contract hash are deterministic for identical input.",
   "type": "object",
   "additionalProperties": false,
   "required": [],
@@ -12,7 +12,7 @@
       "pattern": "^[A-Z]{3}\\-\\d{7}$",
       "description": "text column inferred with confidence 1.00; 5000+ distinct values",
       "x-schema-forge": {
-        "generator": "schema-forge/1.0.0",
+        "generator": "schema-forge/1.1.0",
         "type": "text",
         "confidence": 1.0,
         "confidence_parts": {
@@ -60,7 +60,7 @@
       "format": "email",
       "description": "email column inferred with confidence 1.00; 5000+ distinct values",
       "x-schema-forge": {
-        "generator": "schema-forge/1.0.0",
+        "generator": "schema-forge/1.1.0",
         "type": "email",
         "confidence": 1.0,
         "confidence_parts": {
@@ -127,7 +127,7 @@
       ],
       "description": "enum column inferred with confidence 1.00; 7 distinct values",
       "x-schema-forge": {
-        "generator": "schema-forge/1.0.0",
+        "generator": "schema-forge/1.1.0",
         "type": "enum",
         "confidence": 1.0,
         "confidence_parts": {
@@ -188,7 +188,7 @@
       ],
       "description": "enum column inferred with confidence 1.00; 5 distinct values",
       "x-schema-forge": {
-        "generator": "schema-forge/1.0.0",
+        "generator": "schema-forge/1.1.0",
         "type": "enum",
         "confidence": 1.0,
         "confidence_parts": {
@@ -240,7 +240,7 @@
       "type": "string",
       "description": "currency column inferred with confidence 1.00; 5000+ distinct values",
       "x-schema-forge": {
-        "generator": "schema-forge/1.0.0",
+        "generator": "schema-forge/1.1.0",
         "type": "currency",
         "confidence": 1.0,
         "confidence_parts": {
@@ -301,7 +301,7 @@
       "type": "integer",
       "description": "int column inferred with confidence 1.00; 12 distinct values",
       "x-schema-forge": {
-        "generator": "schema-forge/1.0.0",
+        "generator": "schema-forge/1.1.0",
         "type": "int",
         "confidence": 1.0,
         "confidence_parts": {
@@ -362,7 +362,7 @@
       "format": "date-time",
       "description": "datetime column inferred with confidence 1.00; 840 distinct values",
       "x-schema-forge": {
-        "generator": "schema-forge/1.0.0",
+        "generator": "schema-forge/1.1.0",
         "type": "datetime",
         "confidence": 1.0,
         "confidence_parts": {
@@ -419,7 +419,7 @@
       "type": "integer",
       "description": "int column inferred with confidence 1.00; 5000+ distinct values",
       "x-schema-forge": {
-        "generator": "schema-forge/1.0.0",
+        "generator": "schema-forge/1.1.0",
         "type": "int",
         "confidence": 1.0,
         "confidence_parts": {
@@ -489,7 +489,7 @@
       ],
       "description": "enum column inferred with confidence 1.00; 7 distinct values",
       "x-schema-forge": {
-        "generator": "schema-forge/1.0.0",
+        "generator": "schema-forge/1.1.0",
         "type": "enum",
         "confidence": 1.0,
         "confidence_parts": {
@@ -541,7 +541,7 @@
     }
   },
   "x-schema-forge": {
-    "generator": "schema-forge/1.0.0",
+    "generator": "schema-forge/1.1.0",
     "source": "orders_50000.csv",
     "format": "csv",
     "rows": 50000,

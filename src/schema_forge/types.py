@@ -8,7 +8,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
-GENERATOR = "schema-forge/1.0.0"
+GENERATOR = "schema-forge/1.1.0"
 DIALECT = "https://json-schema.org/draft/2020-12/schema"
 ID_BASE = "https://github.com/kele-tao/schema-forge/contracts"
 LOCKFILE_VERSION = 1
@@ -146,6 +146,20 @@ class Column:
             parts.append(f"PII ({self.pii.kind}): {self.pii.advice}")
         return "; ".join(parts)
 
+    def evidence_json(self) -> list[dict[str, Any]]:
+        """Return the evidence rows for the schema, with PII values masked.
+
+        The schema is committed to version control, so a raw card number in an
+        evidence row would leak exactly what the PII advice says never to export.
+        """
+        payload: list[dict[str, Any]] = []
+        for row in self.evidence:
+            entry = row.to_json()
+            if self.pii is not None:
+                entry["value"] = self.display_value(row.value)
+            payload.append(entry)
+        return payload
+
     def to_schema_property(self) -> dict[str, Any]:
         """Return the JSON Schema fragment plus the x-schema-forge evidence."""
         kind = self.kind
@@ -187,7 +201,7 @@ class Column:
             "sample_size": self.sample_size,
             "stats": dict(self.stats),
             "candidates": [candidate.to_json() for candidate in self.candidates],
-            "evidence": [row.to_json() for row in self.evidence],
+            "evidence": self.evidence_json(),
             "notes": list(self.notes),
         }
         if self.distinct_capped:

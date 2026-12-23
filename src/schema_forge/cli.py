@@ -23,11 +23,19 @@ from schema_forge.report import (
     as_json,
     render_contract_markdown,
     render_explain,
+    render_explain_payload,
     render_infer,
     render_validate,
     use_color,
 )
-from schema_forge.validate import SchemaError, check_lock, load_schema, validate_file
+from schema_forge.validate import (
+    SchemaError,
+    build_baseline,
+    check_lock,
+    compare_baseline,
+    load_schema,
+    validate_file,
+)
 
 EXIT_OK = 0
 EXIT_FINDINGS = 1
@@ -63,6 +71,16 @@ def build_parser() -> argparse.ArgumentParser:
         help="disable ANSI colour (also honours the NO_COLOR environment variable)",
     )
     sub = parser.add_subparsers(dest="command", metavar="command")
+
+    def add_no_color(child: argparse.ArgumentParser) -> None:
+        # Accepted after the subcommand too, so 'infer x --no-color' works as
+        # naturally as '--no-color infer x'. SUPPRESS keeps the top-level value.
+        child.add_argument(
+            "--no-color",
+            action="store_true",
+            default=argparse.SUPPRESS,
+            help="disable ANSI colour",
+        )
 
     infer_parser = sub.add_parser(
         "infer",
@@ -143,6 +161,16 @@ def build_parser() -> argparse.ArgumentParser:
     validate_parser.add_argument(
         "--lock", default=None, help="compare the schema with a schema.lock.json first"
     )
+    validate_parser.add_argument(
+        "--baseline",
+        default=None,
+        help="fail only on violations that are not recorded in this baseline file",
+    )
+    validate_parser.add_argument(
+        "--write-baseline",
+        default=None,
+        help="record the violations of this run as a baseline file and exit 0",
+    )
     validate_parser.add_argument("--json", action="store_true", help="print the report as JSON")
     validate_parser.add_argument("--colors", action="store_true", help="force ANSI colour output")
     validate_parser.set_defaults(strict=True)
@@ -180,6 +208,8 @@ def build_parser() -> argparse.ArgumentParser:
     explain_parser.add_argument("--delimiter", default=None, help="field separator for CSV input")
     explain_parser.add_argument("--json", action="store_true", help="print the report as JSON")
 
+    for child in sub.choices.values():
+        add_no_color(child)
     return parser
 
 
@@ -234,13 +264,14 @@ def cmd_validate(args: argparse.Namespace, color: bool) -> int:
         raise UsageError("--sample must be in (0, 1], e.g. 0.1 to check every tenth row")
     if args.max_errors < 1:
         raise UsageError("--max-errors must be at least 1")
+    if args.baseline and args.write_baseline:
+        raise UsageError("--baseline and --write-baseline cannot be combined")
     spec = load_schema(pathlib.Path(args.schema))
-    lock_ok = True
-    lock_status = "not-checked"
-    lock_detail = ""
+    schema_hash = spec.computed_hash()
     if args.lock:
         lock_status, lock_detail = check_lock(spec, pathlib.Path(args.lock))
-        lock_ok = lock_status == "ok"
+    else:
+        lock_status, lock_detail = "not-checked", ""
     report = validate_file(
         pathlib.Path(args.file),
         spec,
@@ -253,11 +284,26 @@ def cmd_validate(args: argparse.Namespace, color: bool) -> int:
     report.lock_status = lock_status
     report.lock_detail = lock_detail
     report.lock_verified = lock_status == "ok"
+    if args.write_baseline:
+        _write(args.write_baseline, as_json(build_baseline(report, schema_hash)))
+        report.baseline_status = "written"
+        report.baseline_known = report.violation_count
+        report.baseline_detail = "%s: %d recorded, exit 0 until a new one appears" % (
+            args.write_baseline,
+            report.violation_count,
+        )
+    elif args.baseline:
+        check = compare_baseline(report, pathlib.Path(args.baseline), schema_hash)
+        report.baseline_status = check.status
+        report.baseline_detail = check.detail
+        report.baseline_known = check.known
+        report.baseline_new = check.new
+        report.baseline_stale = check.stale
     if args.json:
         print(as_json(report.to_json()))
     else:
         print(render_validate(report, color=color or args.colors))
-    return EXIT_OK if report.ok and lock_ok else EXIT_FINDINGS
+    return EXIT_OK if report.effective_ok else EXIT_FINDINGS
 
 
 def cmd_diff(args: argparse.Namespace, color: bool) -> int:
@@ -292,45 +338,7 @@ def cmd_explain(args: argparse.Namespace, color: bool) -> int:
         if args.json:
             print(as_json({"column": args.column, **payload}))
             return EXIT_OK
-        lines = ["column " + repr(args.column) + " -> " + str(payload.get("type"))]
-        lines.append("  confidence {:.2f}".format(float(payload.get("confidence", 0.0))))
-        lines.append("")
-        lines.append("confidence factors:")
-        for key, value in (payload.get("confidence_parts") or {}).items():
-            lines.append("  %-14s %.3f" % (key, float(value)))
-        lines.append("")
-        candidates = payload.get("candidates") or []
-        if candidates:
-            lines.append("candidates considered on the probe sample:")
-            for candidate in candidates:
-                lines.append(
-                    "  %-12s %.3f  (%s values)"
-                    % (
-                        candidate.get("kind"),
-                        float(candidate.get("score", 0)),
-                        candidate.get("matched"),
-                    )
-                )
-            lines.append("")
-        evidence = payload.get("evidence") or []
-        if evidence:
-            lines.append("evidence rows:")
-            for row in evidence:
-                matched = ", ".join(row.get("matched") or []) or "no structural type"
-                lines.append(
-                    "  "
-                    + str(row.get("location")).ljust(9)
-                    + repr(row.get("value")).ljust(44)
-                    + "matched "
-                    + matched
-                )
-            lines.append("")
-        notes = payload.get("notes") or []
-        if notes:
-            lines.append("notes:")
-            for note in notes:
-                lines.append("  - " + note)
-        print("\n".join(lines))
+        print(render_explain_payload(payload, args.column, color=color))
         return EXIT_OK
     result = infer(
         pathlib.Path(args.file),
@@ -347,12 +355,30 @@ def cmd_explain(args: argparse.Namespace, color: bool) -> int:
     if args.json:
         print(as_json(column.to_schema_property()["x-schema-forge"] | {"column": column.name}))
         return EXIT_OK
-    print(render_explain(column, result.rows))
+    print(render_explain(column, result.rows, color=color))
     return EXIT_OK
+
+
+def _ensure_unicode_stdio() -> None:
+    """Make redirected output survive a legacy Windows code page.
+
+    The reports use box-drawing and block glyphs; a cp936 pipe would otherwise
+    fail with UnicodeEncodeError. An interactive console is unaffected because
+    Python writes it as UTF-16 regardless of the code page.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        encoding = getattr(stream, "encoding", None)
+        if not encoding or encoding.lower().startswith("utf"):
+            continue
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError, OSError):
+            continue
 
 
 def main(argv: list[str] | None = None) -> int:
     """Entry point for the console script and for python -m schema_forge."""
+    _ensure_unicode_stdio()
     parser = build_parser()
     args = parser.parse_args(argv)
     if not getattr(args, "command", None):

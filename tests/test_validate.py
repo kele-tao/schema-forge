@@ -8,7 +8,7 @@ import pathlib
 import pytest
 
 from schema_forge import infer_file, load_schema, validate_file
-from schema_forge.validate import SchemaError, check_lock
+from schema_forge.validate import SchemaError, build_baseline, check_lock, compare_baseline
 
 
 @pytest.fixture()
@@ -176,3 +176,119 @@ def test_lock_missing_reports_missing(schema_path: pathlib.Path, tmp_path: pathl
     status, detail = check_lock(load_schema(schema_path), tmp_path / "none.lock.json")
     assert status == "missing"
     assert "not found" in detail
+
+
+def test_violation_codes_name_the_broken_rule(
+    tmp_path: pathlib.Path, schema_path: pathlib.Path
+) -> None:
+    path = tmp_path / "codes.csv"
+    path.write_text(
+        "id,email,country,amount,qty,active,created,extra\n"
+        "1,a@example.com,us,$1.00,5,true,2026-01-01,boom\n"
+        "nope,a@example.com,US,$1.00,5,true,not-a-date,\n",
+        encoding="utf-8",
+    )
+    report = validate_file(path, load_schema(schema_path))
+    codes = {(violation.column, violation.code) for violation in report.violations}
+    assert ("extra", "unknown-column") in codes
+    assert ("country", "enum") in codes
+    assert ("created", "format") in codes
+    assert ("id", "type") in codes
+
+
+def test_required_empty_and_missing_columns_have_codes(
+    tmp_path: pathlib.Path, schema_path: pathlib.Path
+) -> None:
+    empty_row = tmp_path / "empty.csv"
+    empty_row.write_text(
+        "id,email,country,amount,qty,active,created\n,a@example.com,US,$1.00,5,true,2026-01-01\n",
+        encoding="utf-8",
+    )
+    report = validate_file(empty_row, load_schema(schema_path))
+    assert ("id", "required-empty") in report.rule_counts
+
+    short_header = tmp_path / "short.csv"
+    short_header.write_text(
+        "id,email,country,amount,qty,active\n1,a@example.com,US,$1.00,5,true\n", encoding="utf-8"
+    )
+    short = validate_file(short_header, load_schema(schema_path))
+    assert short.missing_columns == ["created"]
+    assert short.violations[0].code == "required-missing"
+    assert short.rule_counts[("created", "required-missing")] == 1
+
+
+def test_failure_breakdown_counts_beyond_the_display_sample(
+    tmp_path: pathlib.Path, schema_path: pathlib.Path
+) -> None:
+    lines = ["id,email,country,amount,qty,active,created"]
+    for _index in range(10):
+        lines.append("nope,a@example.com,US,$1.00,5,true,2026-01-01")
+    path = tmp_path / "many.csv"
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    report = validate_file(path, load_schema(schema_path), max_errors=3)
+    assert report.by_code() == {"type": 10}
+    assert report.by_column() == [("id", 10, "type")]
+    payload = report.to_json()
+    assert payload["by_column"] == {"id": 10}
+    assert payload["by_code"] == {"type": 10}
+    assert payload["violations"][0]["code"] == "type"
+
+
+def test_baseline_accepts_recorded_violations_and_flags_new_ones(
+    tmp_path: pathlib.Path, schema_path: pathlib.Path
+) -> None:
+    spec = load_schema(schema_path)
+    bad = tmp_path / "bad.csv"
+    bad.write_text(
+        "id,email,country,amount,qty,active,created\n"
+        "nope,a@example.com,US,$1.00,5,true,2026-01-01\n",
+        encoding="utf-8",
+    )
+    baseline = tmp_path / "baseline.json"
+    baseline.write_text(
+        json.dumps(build_baseline(validate_file(bad, spec), spec.computed_hash())), encoding="utf-8"
+    )
+    settled = validate_file(bad, spec)
+    check = compare_baseline(settled, baseline, spec.computed_hash())
+    assert check.status == "ok"
+    assert check.known == 1
+    assert check.new == 0
+    assert settled.new_violations == []
+
+    worse = tmp_path / "worse.csv"
+    worse.write_text(
+        "id,email,country,amount,qty,active,created\n"
+        "nope,a@example.com,US,$1.00,5,true,2026-01-01\n"
+        "still-bad,a@example.com,US,$1.00,5,true,2026-01-01\n",
+        encoding="utf-8",
+    )
+    worse_report = validate_file(worse, spec)
+    worse_check = compare_baseline(worse_report, baseline, spec.computed_hash())
+    assert worse_check.status == "new"
+    assert worse_check.new == 1
+    assert [violation.location for violation in worse_report.new_violations] == ["row 3"]
+
+
+def test_baseline_missing_invalid_and_stale(
+    orders_csv: pathlib.Path, schema_path: pathlib.Path, tmp_path: pathlib.Path
+) -> None:
+    spec = load_schema(schema_path)
+    report = validate_file(orders_csv, spec)
+    missing = compare_baseline(report, tmp_path / "none.json", spec.computed_hash())
+    assert missing.status == "missing"
+    assert "not found" in missing.detail
+
+    broken = tmp_path / "broken.json"
+    broken.write_text("{not json", encoding="utf-8")
+    assert compare_baseline(report, broken, spec.computed_hash()).status == "invalid"
+
+    shape = tmp_path / "shape.json"
+    shape.write_text(json.dumps({"rules": "nope"}), encoding="utf-8")
+    assert compare_baseline(report, shape, spec.computed_hash()).status == "invalid"
+
+    stale = tmp_path / "stale.json"
+    stale.write_text(json.dumps(build_baseline(report, "0" * 64)), encoding="utf-8")
+    check = compare_baseline(report, stale, spec.computed_hash())
+    assert check.status == "ok"
+    assert check.stale is True
+    assert "different contract" in check.detail

@@ -24,7 +24,7 @@ from schema_forge.validate import (
     validate_file,
 )
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 
 __all__ = [
     "Contract",

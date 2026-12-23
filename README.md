@@ -7,7 +7,7 @@
 ![ci](https://img.shields.io/badge/ci-python%203.10%20%7C%203.11%20%7C%203.12-blue)
 ![python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![license](https://img.shields.io/badge/license-MIT-green)
-![tests](https://img.shields.io/badge/tests-135%20passing-brightgreen)
+![tests](https://img.shields.io/badge/tests-160%20passing-brightgreen)
 ![deps](https://img.shields.io/badge/runtime%20deps-0-brightgreen)
 
 ![schema-forge infer output](docs/screenshot.png)
@@ -46,18 +46,27 @@ dependencies.
 - **Regex pattern induction** for structured text (`^[A-Z]{3}\-[A-Z]{2}\-\d{4}$`).
   A pattern is only emitted when it was re-verified against every sampled value.
 - **PII detection** for cards (Luhn), IBANs (mod-97), US SSNs, emails and phones,
-  with a deterministic masked example and masking advice per column.
+  with a deterministic masked example and masking advice per column. The mask is
+  applied everywhere the value is written — the table, `explain`, and the evidence
+  rows baked into the schema you commit.
 - **Emits three artifacts**: JSON Schema draft 2020-12, a human-readable Markdown
   contract table, and `schema.lock.json` holding a stable SHA-256 over just the
   enforced projection.
 - **Validates with row-level locators**: `row 42, column amount: expected pattern
   ^\d+\.\d{2}$, got '12,50'`. Flags: `--strict` (default), `--no-strict`,
-  `--max-errors`, `--sample`, `--lock`, `--json`.
+  `--max-errors`, `--sample`, `--lock`, `--baseline`, `--json`.
 - **Diffs two contract versions** and classifies each change as breaking or
   compatible (type widening vs narrowing, required flips, enum shrink, pattern and
   format changes, unknown-column rejection) with migration guidance.
+- **Adopts a contract on data that is already dirty**: `--write-baseline` records
+  today's violations as `(column, rule) -> count`; `--baseline` then fails only
+  when a count grows or a new rule starts failing.
+- **Reports made for a terminal**: colour-coded type families, a confidence bar per
+  column, an `attention` line that counts PII, enum typos and mixed date formats
+  before you scroll, and failures grouped by column. `--no-color` or `NO_COLOR=1`
+  gives plain text for logs and CI.
 - **Streams.** One pass over the file, bounded per-column counters, no rows kept
-  in memory. 50,000 rows x 9 columns in about 2 seconds on a laptop.
+  in memory. 50,000 rows x 9 columns in about 1.5 seconds on a laptop.
 
 ## Install
 
@@ -78,42 +87,55 @@ Python 3.10+. No runtime dependencies at all; `pytest` and `ruff` are dev-only.
 
 ```console
 $ schema-forge infer examples/orders.csv --name orders
-schema-forge infer: orders
-csv, 200 rows, 16 columns, from orders.csv
+▍ schema-forge infer  ·  orders
+  csv  ·  200 rows  ·  16 columns  ·  from orders.csv
 
-  #  column         type        conf  nulls   distinct stats
-  1  order_id       text        0.60  0.0%    200      pattern ^[A-Z]{3}\-\d{5}$
-  2  customer_name  text        0.60  0.0%    156      pattern ^[A-Z]{1}[a-z]{2,7}\s[A-Z]{1}[a-z]{3,9}$
-  3  email          email*      0.98  1.0%    197      len 20-36
-  4  country        enum        0.90  0.0%    7        7 values
-  5  status         enum        0.90  0.0%    6        6 values
-  6  amount         currency    0.93  0.0%    200      len 6-9
-  7  tax            float       0.95  0.0%    196      min 0.54  max 39.73  mean 19.96405
-  8  quantity       int         0.97  0.0%    12       min 1  max 12  mean 6.25
-  9  created_at     date        0.96  0.0%    180      formats %Y-%m-%d, %b %d, %Y, %d/%m/%Y, %m/%d/%Y, %B %d, %Y
-  10 updated_at     datetime    0.96  0.0%    200      len 20
-  11 card_number    text*       0.60  0.0%    200      pattern ^\d{4}\s\d{4}\s\d{4}\s\d{4}$
-  12 phone          text*       0.60  0.0%    200      pattern ^\+\d{1}\s\d{3}\s\d{3}\s\d{4}$
-  13 is_gift        bool        0.98  0.0%    2        len 4-5
-  14 sku            text        0.60  0.0%    200      pattern ^[A-Z]{3}\-[A-Z]{2}\-\d{4}$
-  15 website        url         0.95  0.0%    198      len 34
-  16 notes          enum        0.66  26.5%   8        8 values
+  attention  3 PII columns · 1 enum typo · 1 mixed-format date column
+
+    #  column         type          conf           nulls   distinct  stats
+  ───  ─────────────  ────────────  ────  ──────  ──────  ─────────  ────────────────────────────────────────────────────────
+    1  order_id       text          0.60  ███▋░░    0.0%        200  pattern ^[A-Z]{3}\-\d{5}$
+    2  customer_name  text          0.60  ███▋░░    0.0%        156  pattern ^[A-Z]{1}[a-z]{2,7}\s[A-Z]{1}[a-z]{3,9}$
+    3  email          email*        0.98  █████▉    1.0%        197  len 20-36
+    4  country        enum          0.90  █████▍    0.0%          7  7 values
+    5  status         enum          0.90  █████▍    0.0%          6  6 values
+    6  amount         currency      0.93  █████▋    0.0%        200  len 6-9
+    7  tax            float         0.95  █████▊    0.0%        196  min 0.54  max 39.73  mean 19.96405
+    8  quantity       int           0.97  █████▉    0.0%         12  min 1  max 12  mean 6.25
+    9  created_at     date          0.96  █████▊    0.0%        180  formats %Y-%m-%d, %b %d, %Y, %d/%m/%Y, %m/%d/%Y, %B %d, %Y
+   10  updated_at     datetime      0.96  █████▊    0.0%        200  len 20
+   11  card_number    text*         0.60  ███▋░░    0.0%        200  pattern ^\d{4}\s\d{4}\s\d{4}\s\d{4}$
+   12  phone          text*         0.60  ███▋░░    0.0%        200  pattern ^\+\d{1}\s\d{3}\s\d{3}\s\d{4}$
+   13  is_gift        bool          0.98  █████▉    0.0%          2  len 4-5
+   14  sku            text          0.60  ███▋░░    0.0%        200  pattern ^[A-Z]{3}\-[A-Z]{2}\-\d{4}$
+   15  website        url           0.95  █████▊    0.0%        198  len 34
+   16  notes          enum          0.66  ████░░   26.5%          8  8 values
   * = PII detected, see the masking advice below
 
-PII findings
-  email             email    100%  mask k***@example.org      mask the local part before export
-  card_number       card     100%  mask **** **** **** 9131   never log or export card numbers; keep the last 4 digits
-  phone             phone    100%  mask +* *** *** 9552       keep the last 4 digits only
+  ▍ PII findings  mask before this data leaves your system
+  ────────────────────────────────────────────────────────────────────────
+  column            kind     match  masked example            advice
+  email             email     100%  k***@example.org          mask the local part before export
+  card_number       card      100%  **** **** **** 9131       never log or export card numbers; keep the last 4 digits
+  phone             phone     100%  +* *** *** 9552           keep the last 4 digits only
 
-enum variants to clean up
-  status: 'shiped' looks like 'shipped'  (fix the producer, then re-infer)
+  ▍ enum variants to clean up
+  ────────────────────────────────────────────────────────────────────────
+  status      'shiped' looks like 'shipped'  (fix the producer, then re-infer)
 
-date formats
-  created_at: %Y-%m-%d, %b %d, %Y, %d/%m/%Y, %m/%d/%Y, %B %d, %Y
+  ▍ date formats  most common first; pin one downstream
+  ────────────────────────────────────────────────────────────────────────
+  created_at  %Y-%m-%d, %b %d, %Y, %d/%m/%Y, %m/%d/%Y, %B %d, %Y
 
-contract hash sha256:27fe41ded6085a60  (pin it with --lock; drift then fails validate --lock)
-next: schema-forge validate orders.csv --schema orders.schema.json
+  ────────────────────────────────────────────────────────────────────────
+  contract hash  sha256:27fe41ded6085a60
+  pin it         infer --lock schema.lock.json; drift then fails validate --lock
+  next           schema-forge validate orders.csv --schema orders.schema.json
 ```
+
+In the screenshot the type families are coloured (numbers cyan, dates blue, identity
+magenta/yellow, free text grey), `conf` is a number plus a bar, and `attention` is
+a table of contents for the rest.
 
 Commit the artifacts you want to enforce:
 
@@ -128,22 +150,39 @@ schema-forge infer examples/orders.csv --name orders \
 
 ```console
 $ schema-forge validate examples/orders_drift.csv --schema examples/orders.schema.json --max-errors 4
-schema-forge validate: orders_drift.csv against orders.schema.json
-120 rows, 120 sampled, 1920 cells checked
-lock: ok  schema matches the lock (27fe41ded608)
+▍ schema-forge validate  ·  orders_drift.csv → orders.schema.json
+  120 rows  ·  120 sampled  ·  1920 cells checked
 
-unknown columns: loyalty_tier
-violations (showing 4 of 61):
-  x row 2, column loyalty_tier: unknown column (strict mode rejects columns the contract does not declare)
-  x row 6, column quantity: expected integer, got 'n/a'
-  x row 8, column tax: expected number, got '12,50'
-  x row 11, column quantity: expected integer, got 'n/a'
+  unknown columns  loyalty_tier
+
+  ▍ violations  showing 4 of 61
+  ────────────────────────────────────────────────────────────────────────
+  ✗ row 2, column loyalty_tier: unknown column (strict mode rejects columns the contract does not declare)
+  ✗ row 6, column quantity: expected integer, got 'n/a'
+  ✗ row 8, column tax: expected number, got '12,50'
+  ✗ row 11, column quantity: expected integer, got 'n/a'
   error collection stopped at --max-errors
 
-FAIL  61 violation(s) across 120 rows
+  ▍ where they fail  share of all 61 violations
+  ────────────────────────────────────────────────────────────────────────
+  column          count   share            rule
+  quantity           24   39.3%  ███▏░░░░  type
+  tax                17   27.9%  ██▎░░░░░  type
+  country            10   16.4%  █▎░░░░░░  enum
+  is_gift             9   14.8%  █▏░░░░░░  type
+  loyalty_tier        1    1.6%  ▏░░░░░░░  unknown-column
+
+  ────────────────────────────────────────────────────────────────────────
+  FAIL   61 violations across 120 rows
 $ echo $?
 1
 ```
+
+![schema-forge validate output](docs/screenshot-validate.png)
+
+`violations` is a sample capped by `--max-errors`; `where they fail` is exact for
+the whole file, so the column that is actually broken is visible even when the
+sample is full.
 
 `--lock` additionally fails when the schema file was edited without
 regenerating the lock: `lock: drift  schema hash ... does not match the lock ...`.
@@ -152,68 +191,91 @@ regenerating the lock: `lock: drift  schema hash ... does not match the lock ...
 
 ```console
 $ schema-forge diff examples/orders.schema.json examples/orders.drift.schema.json
-schema-forge diff: orders -> orders
+▍ schema-forge diff  ·  orders → orders
 
-  BREAKING column-added [loyalty_tier]
-           column 'loyalty_tier' is new and required
-           fix: backfill the column in every producer before requiring it
-  BREAKING type-narrowed [quantity]
-           type changed from integer to string for column 'quantity'
-           fix: map old values to the new type before switching the contract on
-  BREAKING type-narrowed [tax]
-           type changed from number to string for column 'tax'
-           fix: map old values to the new type before switching the contract on
-  compat   enum-grew [country]
-           enum on 'country' gained 'br', 'de', 'fr', 'gb', 'in', 'jp'
-           fix: downstream switches may need a new branch
-  compat   enum-introduced [is_gift]
-           an enum was added to column 'is_gift'
-           fix: none; the enum lists exactly the values already seen
-  compat   type-widened [is_gift]
-           type changed from boolean to string for column 'is_gift'
-           fix: readers that expected the old type still succeed
-  compat   enum-introduced [quantity]
-           an enum was added to column 'quantity'
-           fix: none; the enum lists exactly the values already seen
+  3 breaking · 4 compatible
+  BREAKING   column-added  [loyalty_tier]
+             column 'loyalty_tier' is new and required
+             fix: backfill the column in every producer before requiring it
+  BREAKING   type-narrowed  [quantity]
+             type changed from integer to string for column 'quantity'
+             fix: map old values to the new type before switching the contract on
+  BREAKING   type-narrowed  [tax]
+             type changed from number to string for column 'tax'
+             fix: map old values to the new type before switching the contract on
+  compat     enum-grew  [country]
+             enum on 'country' gained 'br', 'de', 'fr', 'gb', 'in', 'jp'
+             fix: downstream switches may need a new branch
+  compat     enum-introduced  [is_gift]
+             an enum was added to column 'is_gift'
+             fix: none; the enum lists exactly the values already seen
+  compat     type-widened  [is_gift]
+             type changed from boolean to string for column 'is_gift'
+             fix: readers that expected the old type still succeed
+  compat     enum-introduced  [quantity]
+             an enum was added to column 'quantity'
+             fix: none; the enum lists exactly the values already seen
 
-3 breaking change(s): this contract breaks existing producers
-4 compatible change(s)
+  ────────────────────────────────────────────────────────────────────────
+  ✗ 3 breaking changes: this contract breaks existing producers
+  ✓ 4 compatible changes
 ```
+
+![schema-forge diff output](docs/screenshot-diff.png)
 
 ### 4. Ask why a column got its type
 
+![schema-forge explain output](docs/screenshot-explain.png)
+
+`explain` prints the four confidence factors, the candidates considered and
+three evidence rows with the kinds they matched. The factor block of that run:
+
 ```console
 $ schema-forge explain examples/orders.csv --column amount
-column 'amount' -> currency
-  confidence 0.93  |  200 rows probed, 200 values, 0 empty (0.0%), 200 distinct
-
-confidence is the product of four factors:
-  fill rate       non-empty values / rows seen        1.000
-  type support    values matching the chosen type     1.000
-  specificity     how specific the chosen type is     0.930
-  sample depth    how many values backed the call     1.000
-
-candidates considered on the probe sample:
-  currency     1.000  (200/200 values)
-
-evidence rows:
-  row 2    '$3,417.77'                    matched currency
-  row 3    '$2,202.49'                    matched currency
-  row 4    '$3,016.63'                    matched currency
-
-stats: min_length=6, max_length=9, distinct=200, filled=200
-rows in source: 200
+  ▍ confidence is the product of four factors:
+  ────────────────────────────────────────────────────────────────────────
+  fill rate      non-empty values / rows seen         1.000  ████████
+  type support   values matching the chosen type      1.000  ████████
+  specificity    how specific the chosen type is      0.930  ███████▌
+  sample depth   how many values backed the call      1.000  ████████
 ```
 
-`explain --schema contract/orders.schema.json --column amount` reads the
-evidence baked into the schema, so it works in CI where re-inferring is unwanted.
+`explain --schema contract/orders.schema.json --column amount` reads the evidence
+baked into the schema and renders the same report, so it works in CI.
+
+### 5. Adopt the contract while the data is still dirty
+
+A producer that is already sending broken rows should not block the rollout
+forever. Adding `--write-baseline .sf-baseline.json` to the validation command
+records what is wrong today and exits 0
+(`PASS   120 rows checked · 61 violations recorded as the baseline`). From then
+on the same file passes, and a file that is *worse* does not:
+
+```console
+$ schema-forge validate examples/orders_drift.csv --schema examples/orders.schema.json \
+    --baseline .sf-baseline.json
+▍ schema-forge validate  ·  orders_drift.csv → orders.schema.json
+  120 rows  ·  120 sampled  ·  1920 cells checked
+  baseline  ok   61 recorded, 0 new
+
+  unknown columns  loyalty_tier
+  no new violations beyond the baseline
+
+  ────────────────────────────────────────────────────────────────────────
+  PASS   120 rows checked · 61 known in the baseline · 0 new
+```
+
+The baseline is keyed on `(column, rule)` counts, not on row numbers, so a
+producer that fixes one bad row and breaks another in the same column still fails:
+`1 new violation beyond the 61 recorded in the baseline`. Commit it next to the
+schema and delete entries as producers get fixed.
 
 ### Exit codes
 
 | Code | Meaning |
 | --- | --- |
 | 0 | success |
-| 1 | findings: validation violations, a breaking diff, or lock drift |
+| 1 | findings: validation violations, new violations beyond `--baseline`, a breaking diff, or lock drift |
 | 2 | usage error: bad flags, unreadable input, malformed schema |
 
 ## How it works
@@ -231,6 +293,7 @@ flowchart LR
     G --> J[schema.lock.json<br/>SHA-256 of enforced projection]
     H --> K[validate: row-level locators]
     H --> L[diff: breaking vs compatible]
+    K --> M[--baseline: only new violations fail]
 ```
 
 Inference is two phases over a single streaming pass. The **probe window**
@@ -249,10 +312,18 @@ deliberately excluded, so re-inferring the same shape from a bigger batch does n
 change the hash and does not page anyone. Renaming a column or widening an integer
 to a number does.
 
-Validation is a separate, schema-driven path: it reads the JSON Schema (only the
-keywords listed below), walks rows in the same streaming fashion, and reports the
-first failure per cell with a locator. It never re-infers anything, so CI cannot
-drift from what you committed.
+Validation is a separate, schema-driven path: it reads the JSON Schema, walks rows
+in the same streaming fashion, and reports the first failure per cell with a
+locator. It never re-infers anything, so CI cannot drift from what you committed.
+Every failure carries a rule code (`type`, `enum`, `pattern`, `format`,
+`required-empty`, `required-missing`, `unknown-column`); the per-column breakdown,
+`--json` and `--baseline` are all keyed on it.
+
+A baseline is a small JSON document mapping each `(column, rule)` pair to the
+number of violations the team accepted. `--baseline` compares the counts of the
+current run with it: a known violation is free while its allowance lasts, one more
+bad row in an accepted column is not. The baseline records the contract hash it
+was written against and says so when the contract has moved on.
 
 ## Design decisions
 
@@ -278,23 +349,30 @@ surfaced as a note and in `--json`, so a late type change is loud rather than
 invisible. If a column changes type only in the last 1% of a 10M-row file, the
 contract keeps the old type but the confidence and the note tell you.
 
+**4. A baseline counts violations; it does not fingerprint rows.** Row numbers move
+as soon as a producer inserts a line, so a row-fingerprint baseline would flap and
+teach people to regenerate it. Counting `(column, rule)` pairs answers what a team
+actually asks — "is this file worse than the one we accepted?" — and needs no row
+identity. The tradeoff: moving a bad value to another row in the same column is
+not new; a second bad value is.
+
 ## Performance
 
-Generated by `python benchmarks/run.py` (best of 3, warm cache, input generated by
-the script itself with a fixed seed). Full report: [docs/benchmark.md](docs/benchmark.md).
+Generated by `python benchmarks/run.py`: best of 3, warm cache, fixed-seed input
+generated by the script. Full report: [docs/benchmark.md](docs/benchmark.md).
 
 | Operation | Rows | Input (MB) | Best (s) | Rows/s |
 | --- | --- | --- | --- | --- |
-| infer | 1,000 | 0.10 | 0.173 | 5,767 |
-| validate | 1,000 | 0.10 | 0.026 | 38,973 |
-| infer | 10,000 | 0.97 | 0.624 | 16,026 |
-| validate | 10,000 | 0.97 | 0.326 | 30,663 |
-| infer | 50,000 | 4.91 | 1.981 | 25,246 |
-| validate | 50,000 | 4.91 | 1.625 | 30,776 |
+| infer | 1,000 | 0.10 | 0.163 | 6,148 |
+| validate | 1,000 | 0.10 | 0.020 | 49,487 |
+| infer | 10,000 | 0.97 | 0.534 | 18,710 |
+| validate | 10,000 | 0.97 | 0.232 | 43,170 |
+| infer | 50,000 | 4.91 | 1.509 | 33,134 |
+| validate | 50,000 | 4.91 | 1.169 | 42,787 |
 
-Diffing two 9-column contracts: **42.0 microseconds**, classifying 1 change.
-Peak Python allocation while streaming a 10 MB / 50,000-row file: **3.77 MB**
-(tracemalloc; memory stays flat because only bounded per-column counters are kept).
+Diffing two 9-column contracts: **40.0 microseconds** for 1 change. Peak Python
+allocation while streaming a 10 MB / 50,000-row file: **3.77 MB** (tracemalloc —
+only bounded per-column counters are kept, so memory stays flat).
 
 ## Comparison
 
@@ -306,15 +384,13 @@ Peak Python allocation while streaming a 10 MB / 50,000-row file: **3.77 MB**
 | csvkit / csvlint | Tiny, fast, good at CSV mechanics. | They check CSV structure, not column-level types, enums, PII or contract drift. |
 
 schema-forge is deliberately not a full JSON Schema implementation: it supports
-exactly the subset it emits (`type`, `format`, `pattern`, `enum`, `required`,
-`additionalProperties`). `jsonschema` is still the right tool when you need
-`anyOf`, `$ref` and remote resolution.
+exactly the subset it emits. `jsonschema` is still the right tool for `anyOf`,
+`$ref` and remote resolution.
 
 ## Roadmap
 
-See [docs/ROADMAP.md](docs/ROADMAP.md). Next up: Parquet/Arrow input, a
-`--baseline` mode that only fails on *new* violations, per-column override files,
-and `validate --explain` which prints inferred-vs-actual for a failing column.
+See [docs/ROADMAP.md](docs/ROADMAP.md). Next up: Parquet/Arrow input, per-column
+overrides, `validate --explain` and `anyOf` / nullable unions.
 
 ## Contributing
 

@@ -27,7 +27,7 @@ dependency removes a large amount of code that would otherwise be risky.
 
 ## Adding a type or a format
 
-1. Add the detector in `src/schema_forge/detectors.py` (a pure function).
+1. Add the detector in `src/schema_forge/detect.py` (a pure function).
 2. Extend the decision order in `src/schema_forge/infer.py` and the JSON Schema
    mapping in `src/schema_forge/types.py`.
 3. Teach `validate` the new type and `diff` how it widens.

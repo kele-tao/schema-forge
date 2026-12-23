@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "schema-forge"
-version = "1.0.0"
+version = "1.1.0"
 description = "Infer JSON Schema data contracts from messy CSV/JSON with per-column confidence, validate new data against them in CI, and diff schema versions for breaking changes. Pure Python."
 readme = "README.md"
 requires-python = ">=3.10"

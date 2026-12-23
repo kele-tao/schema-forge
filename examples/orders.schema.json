@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/kele-tao/schema-forge/contracts/orders.schema.json",
   "title": "orders",
-  "description": "Data contract inferred by schema-forge/1.0.0 from orders.csv (200 rows, 16 columns). Statistics and the contract hash are deterministic for identical input.",
+  "description": "Data contract inferred by schema-forge/1.1.0 from orders.csv (200 rows, 16 columns). Statistics and the contract hash are deterministic for identical input.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -27,7 +27,7 @@
       "pattern": "^[A-Z]{3}\\-\\d{5}$",
       "description": "text column inferred with confidence 0.60; 200 distinct values",
       "x-schema-forge": {
-        "generator": "schema-forge/1.0.0",
+        "generator": "schema-forge/1.1.0",
         "type": "text",
         "confidence": 0.6,
         "confidence_parts": {
@@ -74,7 +74,7 @@
       "pattern": "^[A-Z]{1}[a-z]{2,7}\\s[A-Z]{1}[a-z]{3,9}$",
       "description": "text column inferred with confidence 0.60; 156 distinct values",
       "x-schema-forge": {
-        "generator": "schema-forge/1.0.0",
+        "generator": "schema-forge/1.1.0",
         "type": "text",
         "confidence": 0.6,
         "confidence_parts": {
@@ -121,7 +121,7 @@
       "format": "email",
       "description": "email column inferred with confidence 0.98; 197 distinct values; 1.0% empty; PII (email): mask the local part before export",
       "x-schema-forge": {
-        "generator": "schema-forge/1.0.0",
+        "generator": "schema-forge/1.1.0",
         "type": "email",
         "confidence": 0.98,
         "confidence_parts": {
@@ -151,21 +151,21 @@
         "evidence": [
           {
             "location": "row 2",
-            "value": "ken.dijkstra@example.org",
+            "value": "k***@example.org",
             "matched": [
               "email"
             ]
           },
           {
             "location": "row 3",
-            "value": "grace.dijkstra@mail.example.net",
+            "value": "g***@mail.example.net",
             "matched": [
               "email"
             ]
           },
           {
             "location": "row 4",
-            "value": "frances.lamarr@mail.example.net",
+            "value": "f***@mail.example.net",
             "matched": [
               "email"
             ]
@@ -195,7 +195,7 @@
       ],
       "description": "enum column inferred with confidence 0.90; 7 distinct values",
       "x-schema-forge": {
-        "generator": "schema-forge/1.0.0",
+        "generator": "schema-forge/1.1.0",
         "type": "enum",
         "confidence": 0.9,
         "confidence_parts": {
@@ -257,7 +257,7 @@
       ],
       "description": "enum column inferred with confidence 0.90; 6 distinct values",
       "x-schema-forge": {
-        "generator": "schema-forge/1.0.0",
+        "generator": "schema-forge/1.1.0",
         "type": "enum",
         "confidence": 0.9,
         "confidence_parts": {
@@ -313,7 +313,7 @@
       "type": "string",
       "description": "currency column inferred with confidence 0.93; 200 distinct values",
       "x-schema-forge": {
-        "generator": "schema-forge/1.0.0",
+        "generator": "schema-forge/1.1.0",
         "type": "currency",
         "confidence": 0.93,
         "confidence_parts": {
@@ -373,7 +373,7 @@
       "type": "number",
       "description": "float column inferred with confidence 0.95; 196 distinct values",
       "x-schema-forge": {
-        "generator": "schema-forge/1.0.0",
+        "generator": "schema-forge/1.1.0",
         "type": "float",
         "confidence": 0.95,
         "confidence_parts": {
@@ -433,7 +433,7 @@
       "type": "integer",
       "description": "int column inferred with confidence 0.97; 12 distinct values",
       "x-schema-forge": {
-        "generator": "schema-forge/1.0.0",
+        "generator": "schema-forge/1.1.0",
         "type": "int",
         "confidence": 0.97,
         "confidence_parts": {
@@ -493,7 +493,7 @@
       "type": "string",
       "description": "date column inferred with confidence 0.96; 180 distinct values",
       "x-schema-forge": {
-        "generator": "schema-forge/1.0.0",
+        "generator": "schema-forge/1.1.0",
         "type": "date",
         "confidence": 0.96,
         "confidence_parts": {
@@ -560,7 +560,7 @@
       "format": "date-time",
       "description": "datetime column inferred with confidence 0.96; 200 distinct values",
       "x-schema-forge": {
-        "generator": "schema-forge/1.0.0",
+        "generator": "schema-forge/1.1.0",
         "type": "datetime",
         "confidence": 0.96,
         "confidence_parts": {
@@ -618,7 +618,7 @@
       "pattern": "^\\d{4}\\s\\d{4}\\s\\d{4}\\s\\d{4}$",
       "description": "text column inferred with confidence 0.60; 200 distinct values; PII (card): never log or export card numbers; keep the last 4 digits",
       "x-schema-forge": {
-        "generator": "schema-forge/1.0.0",
+        "generator": "schema-forge/1.1.0",
         "type": "text",
         "confidence": 0.6,
         "confidence_parts": {
@@ -642,17 +642,17 @@
         "evidence": [
           {
             "location": "row 2",
-            "value": "6011 6613 1860 9131",
+            "value": "**** **** **** 9131",
             "matched": []
           },
           {
             "location": "row 3",
-            "value": "4242 3518 1909 3789",
+            "value": "**** **** **** 3789",
             "matched": []
           },
           {
             "location": "row 4",
-            "value": "4000 8625 2760 1897",
+            "value": "**** **** **** 1897",
             "matched": []
           }
         ],
@@ -673,7 +673,7 @@
       "pattern": "^\\+\\d{1}\\s\\d{3}\\s\\d{3}\\s\\d{4}$",
       "description": "text column inferred with confidence 0.60; 200 distinct values; PII (phone): keep the last 4 digits only",
       "x-schema-forge": {
-        "generator": "schema-forge/1.0.0",
+        "generator": "schema-forge/1.1.0",
         "type": "text",
         "confidence": 0.6,
         "confidence_parts": {
@@ -697,17 +697,17 @@
         "evidence": [
           {
             "location": "row 2",
-            "value": "+1 845 555 9552",
+            "value": "+* *** *** 9552",
             "matched": []
           },
           {
             "location": "row 3",
-            "value": "+1 637 555 5147",
+            "value": "+* *** *** 5147",
             "matched": []
           },
           {
             "location": "row 4",
-            "value": "+1 521 555 5573",
+            "value": "+* *** *** 5573",
             "matched": []
           }
         ],
@@ -727,7 +727,7 @@
       "type": "boolean",
       "description": "bool column inferred with confidence 0.98; 2 distinct values",
       "x-schema-forge": {
-        "generator": "schema-forge/1.0.0",
+        "generator": "schema-forge/1.1.0",
         "type": "bool",
         "confidence": 0.98,
         "confidence_parts": {
@@ -785,7 +785,7 @@
       "pattern": "^[A-Z]{3}\\-[A-Z]{2}\\-\\d{4}$",
       "description": "text column inferred with confidence 0.60; 200 distinct values",
       "x-schema-forge": {
-        "generator": "schema-forge/1.0.0",
+        "generator": "schema-forge/1.1.0",
         "type": "text",
         "confidence": 0.6,
         "confidence_parts": {
@@ -832,7 +832,7 @@
       "format": "uri",
       "description": "url column inferred with confidence 0.95; 198 distinct values",
       "x-schema-forge": {
-        "generator": "schema-forge/1.0.0",
+        "generator": "schema-forge/1.1.0",
         "type": "url",
         "confidence": 0.95,
         "confidence_parts": {
@@ -899,7 +899,7 @@
       ],
       "description": "enum column inferred with confidence 0.66; 8 distinct values; 26.5% empty",
       "x-schema-forge": {
-        "generator": "schema-forge/1.0.0",
+        "generator": "schema-forge/1.1.0",
         "type": "enum",
         "confidence": 0.66,
         "confidence_parts": {
@@ -952,7 +952,7 @@
     }
   },
   "x-schema-forge": {
-    "generator": "schema-forge/1.0.0",
+    "generator": "schema-forge/1.1.0",
     "source": "orders.csv",
     "format": "csv",
     "rows": 200,

@@ -385,18 +385,6 @@ def finalize_column(acc: Accumulator, kind: str, options: Options) -> Column:
         pattern = detect.induce_pattern(acc.pattern_values)
         if pattern:
             column.pattern = pattern
-    if acc.mismatch_count:
-        sample = ", ".join(location + "=" + repr(value) for location, value in acc.mismatches)
-        column.notes.append(
-            str(acc.mismatch_count)
-            + " value(s) after the "
-            + str(options.probe_rows)
-            + "-row probe did not match "
-            + kind
-            + " ("
-            + sample
-            + "); the producer may be drifting"
-        )
     pii = pick_pii(acc, kind, options)
     if pii is not None:
         pii_kind, hits = pii
@@ -422,6 +410,21 @@ def finalize_column(acc: Accumulator, kind: str, options: Options) -> Column:
             + " values ("
             + str(round(ratio * 100))
             + "%)"
+        )
+    if acc.mismatch_count:
+        # The note lands in the committed schema, so PII columns quote a mask.
+        sample = ", ".join(
+            location + "=" + repr(column.display_value(value)) for location, value in acc.mismatches
+        )
+        column.notes.append(
+            str(acc.mismatch_count)
+            + " value(s) after the "
+            + str(options.probe_rows)
+            + "-row probe did not match "
+            + kind
+            + " ("
+            + sample
+            + "); the producer may be drifting"
         )
     return column
 

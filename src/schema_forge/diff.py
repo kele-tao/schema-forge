@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+from schema_forge.style import RULE_WIDTH, Style, pad, plural
 from schema_forge.validate import SchemaSpec
 
 BREAKING = "breaking"
@@ -315,36 +316,57 @@ def diff_specs(old: SchemaSpec, new: SchemaSpec) -> DiffResult:
 
 def render_diff(result: DiffResult, color: bool = True) -> str:
     """Render a DiffResult as the human-readable CLI report."""
-
-    def paint(text: str, code: str) -> str:
-        return "\x1b[" + code + "m" + text + "\x1b[0m" if color else text
-
+    style = Style(color)
     lines: list[str] = []
-    lines.append(paint("schema-forge diff: " + result.old_title + " -> " + result.new_title, "1"))
+    lines.append(
+        style.accent("\u258d ")
+        + style.bold("schema-forge diff")
+        + style.dim("  \u00b7  ")
+        + style.bold(result.old_title)
+        + style.dim(" \u2192 ")
+        + style.bold(result.new_title)
+    )
     lines.append("")
     if not result.changes:
-        lines.append(paint("  no changes: the two contracts are identical", "32"))
+        lines.append("  " + style.ok("no changes: the two contracts are identical"))
         return "\n".join(lines)
+    lines.append(
+        "  "
+        + style.dim(
+            "%d breaking \u00b7 %d compatible" % (len(result.breaking), len(result.compatible))
+        )
+    )
     for change in result.changes:
-        if change.severity == BREAKING:
-            marker = paint("BREAKING ", "31;1")
-        else:
-            marker = paint("compat   ", "32")
-        lines.append("  " + marker + change.kind + " [" + change.column + "]")
-        lines.append("           " + change.message)
+        badge = style.bad("BREAKING") if change.severity == BREAKING else style.ok("compat")
+        lines.append(
+            "  "
+            + pad(badge, 9)
+            + "  "
+            + style.bold(change.kind)
+            + "  "
+            + style.accent("[" + change.column + "]")
+        )
+        lines.append(" " * 13 + change.message)
         if change.guidance and change.guidance != "none":
-            lines.append("           fix: " + change.guidance)
+            lines.append(" " * 13 + style.dim("fix: ") + change.guidance)
     lines.append("")
+    lines.append("  " + style.rule(RULE_WIDTH))
     if result.breaking:
         lines.append(
-            paint(
-                str(len(result.breaking))
-                + " breaking change(s): this contract breaks existing producers",
-                "31;1",
+            "  "
+            + style.bad("\u2717 ")
+            + style.bad(
+                "%d breaking %s: this contract breaks existing producers"
+                % (len(result.breaking), plural(len(result.breaking), "change"))
             )
         )
     else:
-        lines.append(paint("0 breaking changes: safe to roll out", "32"))
+        lines.append("  " + style.ok("\u2713 0 breaking changes: safe to roll out"))
     if result.compatible:
-        lines.append(str(len(result.compatible)) + " compatible change(s)")
+        lines.append(
+            "  "
+            + style.ok("\u2713 ")
+            + "%d compatible %s"
+            % (len(result.compatible), plural(len(result.compatible), "change"))
+        )
     return "\n".join(lines)

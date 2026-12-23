@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from schema_forge import detect, reader
-from schema_forge.types import hash_enforcement
+from schema_forge.types import GENERATOR, hash_enforcement
 
 KNOWN_FORMATS = {"date", "date-time", "email", "uri", "uuid"}
 
@@ -123,12 +123,18 @@ def load_schema(path: pathlib.Path) -> SchemaSpec:
 
 @dataclass(slots=True)
 class Violation:
-    """One row-level contract violation with a precise locator."""
+    """One row-level contract violation with a precise locator.
+
+    ``code`` is the machine-readable rule the cell broke (``type``, ``enum``,
+    ``pattern``, ``format``, ``required-empty``, ``required-missing`` or
+    ``unknown-column``); baselines and the by-column breakdown are keyed on it.
+    """
 
     location: str
     column: str
     message: str
     value: str = ""
+    code: str = ""
 
     def render(self) -> str:
         """Return the one-line CLI rendering of this violation."""
@@ -141,6 +147,7 @@ class Violation:
         return {
             "location": self.location,
             "column": self.column,
+            "code": self.code,
             "message": self.message,
             "value": self.value,
         }
@@ -169,25 +176,31 @@ def _format_ok(fmt: str, text: str) -> bool:
     return True
 
 
-def check_value(column: str, spec: dict[str, Any], text: str) -> str | None:
-    """Return the first violation message for text, or None when it conforms."""
+def check_cell(column: str, spec: dict[str, Any], text: str) -> tuple[str, str] | None:
+    """Return (rule code, message) for the first broken rule, or None when clean."""
     json_type = spec.get("type")
     if isinstance(json_type, str) and not _type_ok(json_type, text):
-        return "expected " + json_type + ", got " + repr(text)
+        return "type", "expected " + json_type + ", got " + repr(text)
     enum = spec.get("enum")
     if isinstance(enum, list) and enum and text not in [str(item) for item in enum]:
         shown = ", ".join(repr(str(item)) for item in enum[:6])
         more = "" if len(enum) <= 6 else " (+" + str(len(enum) - 6) + " more)"
-        return "value " + repr(text) + " is not one of " + shown + more
+        return "enum", "value " + repr(text) + " is not one of " + shown + more
     pattern = spec.get("pattern")
     if isinstance(pattern, str):
         compiled = re.compile(pattern)
         if compiled.fullmatch(text) is None:
-            return "expected pattern " + pattern + ", got " + repr(text)
+            return "pattern", "expected pattern " + pattern + ", got " + repr(text)
     fmt = spec.get("format")
     if isinstance(fmt, str) and not _format_ok(fmt, text):
-        return "expected format " + fmt + ", got " + repr(text)
+        return "format", "expected format " + fmt + ", got " + repr(text)
     return None
+
+
+def check_value(column: str, spec: dict[str, Any], text: str) -> str | None:
+    """Return the first violation message for text, or None when it conforms."""
+    found = check_cell(column, spec, text)
+    return None if found is None else found[1]
 
 
 @dataclass(slots=True)
@@ -207,11 +220,77 @@ class Report:
     lock_status: str = "not-checked"
     lock_detail: str = ""
     lock_verified: bool = False
+    # Every violation counts towards rule_counts, including the ones that do not
+    # fit into the display sample, so a baseline can be recorded truthfully.
+    rule_counts: dict[tuple[str, str], int] = field(default_factory=dict)
+    baseline_status: str = "not-checked"
+    baseline_detail: str = ""
+    baseline_known: int = 0
+    baseline_new: int = 0
+    baseline_stale: bool = False
+    baseline_written: str = ""
+    new_violations: list[Violation] = field(default_factory=list)
 
     @property
     def ok(self) -> bool:
         """True when no violations and no structural problems were found."""
         return not self.violation_count and not self.missing_columns and not self.unknown_columns
+
+    @property
+    def effective_ok(self) -> bool:
+        """Verdict including lock and baseline: True when the run should exit 0.
+
+        This is the single place deciding PASS/FAIL, so the rendered verdict and
+        the process exit code can never disagree.
+        """
+        if self.lock_status not in ("not-checked", "ok"):
+            return False
+        if self.baseline_status == "written":
+            return True
+        if self.baseline_status in ("ok", "new"):
+            return self.baseline_new == 0
+        if self.baseline_status in ("missing", "invalid"):
+            return False
+        return self.ok
+
+    def add_violation(
+        self,
+        violation: Violation,
+        limit: int | None = None,
+        front: bool = False,
+    ) -> None:
+        """Count a violation and keep it for display while there is room."""
+        self.violation_count += 1
+        key = (violation.column, violation.code)
+        self.rule_counts[key] = self.rule_counts.get(key, 0) + 1
+        if limit is not None and len(self.violations) >= limit:
+            self.truncated = True
+            return
+        if front:
+            self.violations.insert(0, violation)
+        else:
+            self.violations.append(violation)
+
+    def by_column(self) -> list[tuple[str, int, str]]:
+        """Return (column, count, dominant rule) for every failing column, worst first."""
+        totals: dict[str, int] = {}
+        rules: dict[str, dict[str, int]] = {}
+        for (column, code), count in self.rule_counts.items():
+            totals[column] = totals.get(column, 0) + count
+            bucket = rules.setdefault(column, {})
+            bucket[code] = bucket.get(code, 0) + count
+        ordered = sorted(totals.items(), key=lambda item: (-item[1], item[0]))
+        return [
+            (column, count, sorted(rules[column].items(), key=lambda kv: (-kv[1], kv[0]))[0][0])
+            for column, count in ordered
+        ]
+
+    def by_code(self) -> dict[str, int]:
+        """Return the number of violations per rule, biggest first."""
+        totals: dict[str, int] = {}
+        for (_column, code), count in self.rule_counts.items():
+            totals[code] = totals.get(code, 0) + count
+        return dict(sorted(totals.items(), key=lambda item: (-item[1], item[0])))
 
     def to_json(self) -> dict[str, Any]:
         """Return a JSON-ready representation used by --json."""
@@ -227,6 +306,15 @@ class Report:
             "unknown_columns": self.unknown_columns,
             "truncated": self.truncated,
             "lock": {"status": self.lock_status, "detail": self.lock_detail},
+            "baseline": {
+                "status": self.baseline_status,
+                "detail": self.baseline_detail,
+                "known": self.baseline_known,
+                "new": self.baseline_new,
+                "stale": self.baseline_stale,
+            },
+            "by_column": {column: count for column, count, _rule in self.by_column()},
+            "by_code": self.by_code(),
             "violations": [violation.to_json() for violation in self.violations],
         }
 
@@ -253,27 +341,24 @@ def validate_rows(
         if stride > 1 and (report.rows - 1) % stride != 0:
             continue
         report.sampled_rows += 1
-        room = len(report.violations) < max_errors
         if strict:
             for name in row:
                 if name in spec.properties or name == "__extra__":
                     continue
                 if name not in report.unknown_columns:
                     report.unknown_columns.append(name)
-                    report.violation_count += 1
-                    if len(report.violations) < max_errors:
-                        report.violations.append(
-                            Violation(
-                                location=location,
-                                column=name,
-                                message=(
-                                    "unknown column (strict mode rejects columns the contract "
-                                    "does not declare)"
-                                ),
-                            )
-                        )
-                    else:
-                        report.truncated = True
+                    report.add_violation(
+                        Violation(
+                            location=location,
+                            column=name,
+                            code="unknown-column",
+                            message=(
+                                "unknown column (strict mode rejects columns the contract "
+                                "does not declare)"
+                            ),
+                        ),
+                        max_errors,
+                    )
         for name, raw in row.items():
             if name == "__extra__" or name not in spec.properties:
                 continue
@@ -281,31 +366,24 @@ def validate_rows(
             report.checked_cells += 1
             if text is None:
                 if name in spec.required:
-                    report.violation_count += 1
-                    if len(report.violations) < max_errors:
-                        report.violations.append(
-                            Violation(
-                                location=location,
-                                column=name,
-                                message="required column is empty but the contract marks "
-                                "it required",
-                            )
-                        )
-                    else:
-                        report.truncated = True
+                    report.add_violation(
+                        Violation(
+                            location=location,
+                            column=name,
+                            code="required-empty",
+                            message="required column is empty but the contract marks it required",
+                        ),
+                        max_errors,
+                    )
                 continue
-            message = check_value(name, spec.properties[name], text)
-            if message is None:
+            found = check_cell(name, spec.properties[name], text)
+            if found is None:
                 continue
-            report.violation_count += 1
-            if len(report.violations) < max_errors:
-                report.violations.append(
-                    Violation(location=location, column=name, message=message, value=text)
-                )
-            else:
-                report.truncated = True
-        if not room:
-            report.truncated = True
+            code, message = found
+            report.add_violation(
+                Violation(location=location, column=name, message=message, value=text, code=code),
+                max_errors,
+            )
     return report
 
 
@@ -332,17 +410,128 @@ def validate_file(
     missing = [name for name in spec.required if name not in header]
     if missing:
         report.missing_columns = missing
-        report.violation_count += len(missing)
-        for name in missing:
-            report.violations.insert(
-                0,
+        # Reversed so the insert-at-front keeps the contract's column order.
+        for name in reversed(missing):
+            report.add_violation(
                 Violation(
                     location="header",
                     column=name,
+                    code="required-missing",
                     message="required column is missing from this file",
                 ),
+                front=True,
             )
     return report
+
+
+BASELINE_VERSION = 1
+
+
+@dataclass(slots=True)
+class BaselineCheck:
+    """Outcome of comparing one validation report with a recorded baseline."""
+
+    status: str
+    detail: str
+    known: int = 0
+    new: int = 0
+    stale: bool = False
+
+
+def build_baseline(report: Report, schema_hash: str) -> dict[str, Any]:
+    """Return the baseline document that records every violation of this run."""
+    rules = [
+        {"column": column, "code": code, "count": count}
+        for (column, code), count in sorted(report.rule_counts.items())
+    ]
+    return {
+        "baseline_version": BASELINE_VERSION,
+        "generator": GENERATOR,
+        "schema_sha256": schema_hash,
+        "rows": report.rows,
+        "total": report.violation_count,
+        "rules": rules,
+    }
+
+
+def read_baseline(
+    path: pathlib.Path,
+) -> tuple[str, dict[tuple[str, str], int], str, str]:
+    """Read a baseline file; return (status, counts, schema hash, detail)."""
+    if not path.exists():
+        return (
+            "missing",
+            {},
+            "",
+            str(path) + " not found; record one with validate --write-baseline",
+        )
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError) as exc:
+        return "invalid", {}, "", str(path) + ": " + str(exc)
+    if not isinstance(payload, dict) or not isinstance(payload.get("rules"), list):
+        return (
+            "invalid",
+            {},
+            "",
+            str(path) + ": expected a JSON object with a rules list; was it written by "
+            "--write-baseline?",
+        )
+    counts: dict[tuple[str, str], int] = {}
+    for item in payload["rules"]:
+        if not isinstance(item, dict) or "column" not in item or "code" not in item:
+            return "invalid", {}, "", str(path) + ": every rule needs a column, a code and a count"
+        try:
+            count = int(item.get("count", 0))
+        except (TypeError, ValueError):
+            return "invalid", {}, "", str(path) + ": rule count is not a number"
+        key = (str(item["column"]), str(item["code"]))
+        counts[key] = counts.get(key, 0) + max(0, count)
+    return "ok", counts, str(payload.get("schema_sha256") or ""), ""
+
+
+def compare_baseline(
+    report: Report,
+    path: pathlib.Path,
+    schema_hash: str,
+) -> BaselineCheck:
+    """Compare report violations with the baseline recorded at *path*.
+
+    A violation is *known* while its (column, rule) allowance lasts, so a second
+    bad row in a column that was already accepted still fails the run.
+    """
+    status, known, recorded_hash, detail = read_baseline(path)
+    if status != "ok":
+        return BaselineCheck(status=status, detail=detail)
+    known_total = sum(known.values())
+    new_total = 0
+    for key, count in report.rule_counts.items():
+        extra = count - known.get(key, 0)
+        if extra > 0:
+            new_total += extra
+    allowance = dict(known)
+    for violation in report.violations:
+        key = (violation.column, violation.code)
+        if allowance.get(key, 0) > 0:
+            allowance[key] -= 1
+        else:
+            report.new_violations.append(violation)
+    stale = bool(recorded_hash) and recorded_hash != schema_hash
+    if new_total:
+        detail = "new: %d beyond the %d recorded in the baseline" % (new_total, known_total)
+        status = "new"
+    else:
+        detail = "%d recorded, 0 new" % known_total
+        status = "ok"
+    if stale:
+        detail += " (baseline was recorded against a different contract)"
+    return BaselineCheck(
+        status=status,
+        detail=detail,
+        known=known_total,
+        new=new_total,
+        stale=stale,
+    )
 
 
 def check_lock(spec: SchemaSpec, lock_path: pathlib.Path) -> tuple[str, str]:
